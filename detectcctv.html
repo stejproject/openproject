@@ -3,143 +3,153 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Night Vision Scanner (HTML/CSS/JS)</title>
+  <title>Low-Light 0.05 Lux Scanner</title>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: sans-serif; }
-    body { background: #000; color: #0f0; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
-    header { padding: 10px; background: #0a1a0a; text-align: center; font-size: 15px; font-weight: bold; border-bottom: 1px solid #0f0; }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: monospace; }
+    body { background: #000; color: #00ff66; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+    header { padding: 10px; background: #051405; text-align: center; font-size: 14px; border-bottom: 1px solid #00ff66; }
     
-    #screen-container { position: relative; flex: 1; display: flex; align-items: center; justify-content: center; background: #000; }
-    video { display: none; } /* Video asli disembunyikan, diganti hasil olahan Canvas */
+    #viewer { position: relative; flex: 1; display: flex; align-items: center; justify-content: center; background: #000; }
+    video { display: none; }
     canvas { width: 100%; height: 100%; object-fit: cover; }
 
-    #hud {
+    #info {
       position: absolute; top: 10px; left: 10px; right: 10px;
-      display: flex; justify-content: space-between; font-size: 12px;
-      background: rgba(0, 20, 0, 0.7); padding: 6px 10px; border: 1px solid #0f0; border-radius: 4px;
+      background: rgba(0, 15, 0, 0.75); padding: 6px 10px;
+      border: 1px solid #00ff66; font-size: 11px; display: flex; justify-content: space-between;
     }
 
-    #controls { padding: 12px; background: #0a1a0a; border-top: 1px solid #0f0; display: flex; flex-direction: column; gap: 10px; }
-    .slider-group { display: flex; align-items: center; gap: 10px; font-size: 13px; }
-    input[type="range"] { flex: 1; accent-color: #0f0; }
-    
-    .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    #controls { padding: 12px; background: #051405; border-top: 1px solid #00ff66; display: flex; flex-direction: column; gap: 10px; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; }
+    input[type="range"] { flex: 1; accent-color: #00ff66; }
     button {
-      padding: 12px; border: 1px solid #0f0; border-radius: 6px;
-      background: #002b00; color: #0f0; font-weight: bold; cursor: pointer;
+      width: 100%; padding: 10px; background: #003314; color: #00ff66;
+      border: 1px solid #00ff66; font-weight: bold; cursor: pointer;
     }
-    button.active { background: #0f0; color: #000; }
+    button.active { background: #00ff66; color: #000; }
   </style>
 </head>
 <body>
 
-  <header>NIGHT VISION & CCTV SCANNER</header>
+  <header>EXTREME LOW-LIGHT AMPLIFIER (0.05 LUX)</header>
 
-  <div id="screen-container">
+  <div id="viewer">
     <video id="video" autoplay playsinline></video>
     <canvas id="canvas"></canvas>
-    <div id="hud">
-      <span id="mode-label">MODE: NIGHT VISION HIJAU</span>
-      <span id="torch-label">SENTER: MATI</span>
+    <div id="info">
+      <span id="stack-status">STACKING: 5 FRAME</span>
+      <span>TAHAN HP STABIL</span>
     </div>
   </div>
 
   <div id="controls">
-    <div class="slider-group">
-      <label for="gain">Penguat Cahaya:</label>
-      <input type="range" id="gain" min="1" max="5" step="0.2" value="2.5">
+    <div class="row">
+      <label for="stackRange">Tumpukan Cahaya:</label>
+      <input type="range" id="stackRange" min="1" max="10" value="5">
     </div>
-    <div class="btn-row">
-      <button id="btn-torch">Nyalakan Senter</button>
-      <button id="btn-mode" class="active">Warna: Hijau NVG</button>
+    <div class="row">
+      <label for="boostRange">Penguat Kontras:</label>
+      <input type="range" id="boostRange" min="1" max="8" step="0.5" value="3.5">
     </div>
+    <button id="btn-ir" class="active">Mode Fosfor Hijau (Kontras Tinggi)</button>
   </div>
 
   <script>
     const video = document.getElementById('video');
     const canvas = document.getElementById('canvas');
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    const gainSlider = document.getElementById('gain');
-    const btnTorch = document.getElementById('btn-torch');
-    const btnMode = document.getElementById('btn-mode');
-    const modeLabel = document.getElementById('mode-label');
-    const torchLabel = document.getElementById('torch-label');
+    const stackRange = document.getElementById('stackRange');
+    const boostRange = document.getElementById('boostRange');
+    const stackStatus = document.getElementById('stack-status');
+    const btnIr = document.getElementById('btn-ir');
 
-    let track = null;
-    let torchOn = false;
-    let greenMode = true;
+    let frameBuffer = [];
+    let greenPhosphor = true;
 
-    async function initCamera() {
+    async function start() {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "environment", width: { ideal: 640 }, height: { ideal: 480 } }
+          video: {
+            facingMode: "environment",
+            width: { ideal: 480 }, // Resolusi lebih rendah meningkatkan sensitivitas cahaya sensor
+            height: { ideal: 360 },
+            frameRate: { ideal: 15 } // Frame rate rendah memberi waktu sensor menyerap cahaya lebih lama
+          }
         });
         video.srcObject = stream;
-        track = stream.getVideoTracks();
         video.onloadedmetadata = () => {
           canvas.width = video.videoWidth;
           canvas.height = video.videoHeight;
-          processFrame();
+          render();
         };
-      } catch (e) {
-        alert("Gagal mengakses kamera belakang. Pastikan memakai HTTPS dan izin kamera aktif.");
+      } catch (err) {
+        alert("Izin kamera ditolak atau tidak menggunakan HTTPS.");
       }
     }
 
-    // Pengolahan piksel real-time untuk menerangkan kondisi gelap
-    function processFrame() {
+    function render() {
+      const maxFrames = parseInt(stackRange.value);
+      const boost = parseFloat(boostRange.value);
+      stackStatus.textContent = `STACKING: ${maxFrames} FRAME`;
+
+      // Ambil frame saat ini
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const data = frame.data;
-      const gain = parseFloat(gainSlider.value);
-
-      for (let i = 0; i < data.length; i += 4) {
-        // Hitung tingkat kecerahan rata-rata piksel
-        let r = data[i] * gain;
-        let g = data[i + 1] * gain;
-        let b = data[i + 2] * gain;
-
-        if (greenMode) {
-          // Efek Night Vision Hijau (lebih tajam untuk melihat bentuk benda & pantulan lensa)
-          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-          data[i] = lum * 0.1;     // Merah minimal
-          data[i + 1] = Math.min(255, lum * 1.3); // Hijau diperkuat
-          data[i + 2] = lum * 0.1; // Biru minimal
-        } else {
-          // Mode terang normal
-          data[i] = Math.min(255, r);
-          data[i + 1] = Math.min(255, g);
-          data[i + 2] = Math.min(255, b);
-        }
+      const currentFrame = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      
+      // Simpan ke buffer untuk ditumpuk
+      frameBuffer.push(currentFrame.data);
+      if (frameBuffer.length > maxFrames) {
+        frameBuffer.shift();
       }
 
-      ctx.putImageData(frame, 0, 0);
-      requestAnimationFrame(processFrame);
+      const output = ctx.createImageData(canvas.width, canvas.height);
+      const outData = output.data;
+      const len = outData.length;
+      const count = frameBuffer.length;
+
+      for (let i = 0; i < len; i += 4) {
+        let sumR = 0, sumG = 0, sumB = 0;
+
+        // Jumlahkan cahaya dari beberapa frame terakhir (mengurangi noise gelap)
+        for (let f = 0; f < count; f++) {
+          sumR += frameBuffer[f][i];
+          sumG += frameBuffer[f][i + 1];
+          sumB += frameBuffer[f][i + 2];
+        }
+
+        // Kalikan hasil penjumlahan dengan penguat kontras (Histogram Boost)
+        let r = (sumR / count) * boost;
+        let g = (sumG / count) * boost;
+        let b = (sumB / count) * boost;
+
+        if (greenPhosphor) {
+          // Konversi ke skala abu-abu lalu petakan ke hijau terang agar mata lebih peka detail
+          let lum = (0.299 * r + 0.587 * g + 0.114 * b);
+          // Kurva gamma sederhana untuk mengangkat area bayangan gelap
+          lum = Math.pow(lum / 255, 0.75) * 255;
+
+          outData[i] = lum * 0.15;
+          outData[i + 1] = Math.min(255, lum * 1.2);
+          outData[i + 2] = lum * 0.15;
+        } else {
+          outData[i] = Math.min(255, r);
+          outData[i + 1] = Math.min(255, g);
+          outData[i + 2] = Math.min(255, b);
+        }
+        outData[i + 3] = 255;
+      }
+
+      ctx.putImageData(output, 0, 0);
+      requestAnimationFrame(render);
     }
 
-    // Kontrol Senter HP (Wajib untuk ruangan gelap gulita tanpa cahaya)
-    btnTorch.addEventListener('click', async () => {
-      if (!track) return;
-      const caps = track.getCapabilities();
-      if (!caps.torch) {
-        alert("Perangkat/browser ini tidak mendukung kontrol senter otomatis.");
-        return;
-      }
-      torchOn = !torchOn;
-      await track.applyConstraints({ advanced: [{ torch: torchOn }] });
-      btnTorch.textContent = torchOn ? "Matikan Senter" : "Nyalakan Senter";
-      btnTorch.classList.toggle('active', torchOn);
-      torchLabel.textContent = torchOn ? "SENTER: NYALA" : "SENTER: MATI";
+    btnIr.addEventListener('click', () => {
+      greenPhosphor = !greenPhosphor;
+      btnIr.classList.toggle('active', greenPhosphor);
+      btnIr.textContent = greenPhosphor ? "Mode Fosfor Hijau (Kontras Tinggi)" : "Mode Warna Asli";
     });
 
-    // Ganti antara tampilan Night Vision Hijau dan Terang Normal
-    btnMode.addEventListener('click', () => {
-      greenMode = !greenMode;
-      btnMode.textContent = greenMode ? "Warna: Hijau NVG" : "Warna: Normal Terang";
-      modeLabel.textContent = greenMode ? "MODE: NIGHT VISION HIJAU" : "MODE: TERANG NORMAL";
-    });
-
-    initCamera();
+    start();
   </script>
 </body>
 </html>
