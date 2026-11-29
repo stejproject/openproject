@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Detektor Visual CCTV (IR & Lensa)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: sans-serif; }
+    body { background: #111; color: #fff; display: flex; flex-direction: column; height: 100vh; }
+    header { padding: 12px; background: #1e1e1e; text-align: center; font-size: 16px; font-weight: bold; border-bottom: 1px solid #333; }
+    #viewer { position: relative; flex: 1; overflow: hidden; display: flex; align-items: center; justify-content: center; background: #000; }
+    video { width: 100%; height: 100%; object-fit: cover; transition: filter 0.2s; }
+    
+    /* Filter untuk memperjelas sinar inframerah & pantulan lensa */
+    .mode-ir { filter: contrast(250%) brightness(140%) hue-rotate(90deg); }
+    .mode-invert { filter: invert(100%) contrast(200%); }
+    .mode-red { filter: sepia(100%) hue-rotate(-50deg) saturate(400%) contrast(180%); }
+
+    #crosshair {
+      position: absolute; width: 120px; height: 120px;
+      border: 2px dashed rgba(0, 255, 136, 0.7); border-radius: 50%;
+      pointer-events: none;
+    }
+    #controls { padding: 12px; background: #1e1e1e; display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    button {
+      padding: 12px; border: none; border-radius: 8px; font-weight: bold;
+      background: #333; color: #fff; cursor: pointer; font-size: 13px;
+    }
+    button.active { background: #00c853; color: #000; }
+    #btn-torch { grid-column: span 2; background: #ff9100; color: #000; }
+    #status { position: absolute; top: 10px; left: 10px; background: rgba(0,0,0,0.6); padding: 6px 10px; border-radius: 6px; font-size: 12px; }
+  </style>
+</head>
+<body>
+
+  <header>Detektor Visual CCTV (IR & Pantulan Lensa)</header>
+
+  <div id="viewer">
+    <video id="camera" autoplay playsinline></video>
+    <div id="crosshair"></div>
+    <div id="status">Mode: Normal | Arahkan ke area gelap</div>
+  </div>
+
+  <div id="controls">
+    <button class="filter-btn active" data-mode="normal">Normal</button>
+    <button class="filter-btn" data-mode="mode-ir">Filter Inframerah</button>
+    <button class="filter-btn" data-mode="mode-invert">Kontras Negatif</button>
+    <button class="filter-btn" data-mode="mode-red">Filter Merah</button>
+    <button id="btn-torch">Nyalakan Senter (Cek Lensa)</button>
+  </div>
+
+  <script>
+    const video = document.getElementById('camera');
+    const statusText = document.getElementById('status');
+    const filterBtns = document.querySelectorAll('.filter-btn');
+    const torchBtn = document.getElementById('btn-torch');
+    let track = null;
+    let torchOn = false;
+
+    async function startCamera() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { exact: "environment" } }
+        });
+        video.srcObject = stream;
+        track = stream.getVideoTracks()[0];
+      } catch (err) {
+        // Fallback jika kamera belakang gagal diakses (misal di laptop)
+        const fallbackStream = await navigator.mediaDevices.getUserMedia({ video: true });
+        video.srcObject = fallbackStream;
+        track = fallbackStream.getVideoTracks()[0];
+      }
+    }
+
+    // Ganti filter visual
+    filterBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        filterBtns.forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const mode = btn.getAttribute('data-mode');
+        video.className = mode === 'normal' ? '' : mode;
+        statusText.textContent = `Mode: ${btn.textContent}`;
+      });
+    });
+
+    // Kontrol lampu flash HP untuk mencari pantulan kaca lensa
+    torchBtn.addEventListener('click', async () => {
+      if (!track) return;
+      const capabilities = track.getCapabilities();
+      if (!capabilities.torch) {
+        alert("Lampu senter kamera tidak didukung di browser/perangkat ini.");
+        return;
+      }
+      torchOn = !torchOn;
+      await track.applyConstraints({ advanced: [{ torch: torchOn }] });
+      torchBtn.textContent = torchOn ? "Matikan Senter" : "Nyalakan Senter (Cek Lensa)";
+      torchBtn.style.background = torchOn ? "#ff3d00" : "#ff9100";
+    });
+
+    startCamera();
+  </script>
+
+</body>
+</html>
