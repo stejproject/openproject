@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Low-Light 0.05 Lux Scanner + Color Picker</title>
+  <title>Low-Light 0.05 Lux Scanner & Capture</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: monospace; }
     body { background: #000; color: #fff; display: flex; flex-direction: column; height: 100vh; overflow-y: auto; }
-    header { padding: 10px; background: #111; text-align: center; font-size: 14px; border-bottom: 1px solid #333; }
     
+    header { padding: 10px; background: #111; text-align: center; font-size: 13px; font-weight: bold; border-bottom: 1px solid #333; }
     #viewer { position: relative; flex: 1; display: flex; align-items: center; justify-content: center; background: #000; }
     video { display: none; }
     canvas { width: 100%; height: 100%; object-fit: cover; }
@@ -23,43 +23,41 @@
     .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; }
     input[type="range"] { flex: 1; }
     
-    .color-row { display: flex; align-items: center; gap: 8px; }
-    input[type="color"] {
-      width: 44px; height: 34px; border: 1px solid #666;
-      background: none; cursor: pointer; padding: 0; border-radius: 4px;
-    }
+    .action-row { display: flex; align-items: center; gap: 8px; }
+    input[type="color"] { width: 44px; height: 38px; border: 1px solid #666; background: none; cursor: pointer; border-radius: 4px; }
     button {
-      flex: 1; padding: 10px; background: #222; color: #fff;
-      border: 1px solid #555; font-weight: bold; cursor: pointer; border-radius: 4px;
+      flex: 1; padding: 11px; background: #222; color: #fff;
+      border: 1px solid #555; font-weight: bold; cursor: pointer; border-radius: 4px; font-size: 12px;
     }
-    button.active { background: #fff; color: #000; }
+    button.btn-capture { background: #d32f2f; border-color: #ff5252; color: #fff; }
   </style>
 </head>
 <body>
 
-  <header id="header-bar">LOW-LIGHT AMPLIFIER (0.05 LUX)</header>
+  <header>LOW-LIGHT 0.05 LUX SCANNER & CAPTURE</header>
 
   <div id="viewer">
     <video id="video" autoplay playsinline></video>
     <canvas id="canvas"></canvas>
     <div id="info">
       <span id="stack-status">STACKING: 5 FRAME</span>
-      <span>TAHAN HP STABIL</span>
+      <span id="rec-status">SIAP CAPTURE</span>
     </div>
   </div>
 
   <div id="controls">
     <div class="row">
-      <label for="stackRange">Tumpukan Cahaya:</label>
+      <label>Tumpukan Cahaya:</label>
       <input type="range" id="stackRange" min="1" max="10" value="5">
     </div>
     <div class="row">
-      <label for="boostRange">Penguat Kontras:</label>
+      <label>Penguat Kontras:</label>
       <input type="range" id="boostRange" min="1" max="8" step="0.5" value="3.5">
     </div>
-    <div class="color-row">
-      <input type="color" id="phosphorColor" value="#00ff66" title="Pilih Warna Fosfor">
-      <button id="btn-mode" class="active">Mode Warna Fosfor (Aktif)</button>
+    <div class="action-row">
+      <input type="color" id="phosphorColor" value="#00ff66" title="Pilih Warna">
+      <button id="btn-mode">Fosfor: ON</button>
+      <button id="btn-capture" class="btn-capture">CAPTURE FOTO</button>
     </div>
   </div>
 
@@ -69,45 +67,29 @@
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     const stackRange = document.getElementById('stackRange');
     const boostRange = document.getElementById('boostRange');
-    const stackStatus = document.getElementById('stack-status');
     const colorPicker = document.getElementById('phosphorColor');
     const btnMode = document.getElementById('btn-mode');
-    const headerBar = document.getElementById('header-bar');
+    const btnCapture = document.getElementById('btn-capture');
+    const recStatus = document.getElementById('rec-status');
 
     let frameBuffer = [];
     let usePhosphor = true;
-    // Default warna hijau (#00ff66) dalam rasio 0.0 - 1.0
     let tint = { r: 0, g: 1, b: 0.4 };
 
-    // Fungsi mengubah kode HEX dari Color Picker menjadi rasio RGB
     function updateTintColor(hex) {
-      const r = parseInt(hex.slice(1, 3), 16) / 255;
-      const g = parseInt(hex.slice(3, 5), 16) / 255;
-      const b = parseInt(hex.slice(5, 7), 16) / 255;
-      tint = { r, g, b };
-
-      // Sesuaikan warna aksen UI agar mengikuti warna yang dipilih
-      headerBar.style.color = hex;
-      headerBar.style.borderColor = hex;
-      if (usePhosphor) {
-        btnMode.style.backgroundColor = hex;
-      }
+      tint = {
+        r: parseInt(hex.slice(1, 3), 16) / 255,
+        g: parseInt(hex.slice(3, 5), 16) / 255,
+        b: parseInt(hex.slice(5, 7), 16) / 255
+      };
     }
+    colorPicker.addEventListener('input', (e) => updateTintColor(e.target.value));
 
-    colorPicker.addEventListener('input', (e) => {
-      updateTintColor(e.target.value);
-    });
-
-    async function start() {
+    async function startScanner() {
       updateTintColor(colorPicker.value);
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: "environment",
-            width: { ideal: 480 },
-            height: { ideal: 360 },
-            frameRate: { ideal: 15 }
-          }
+          video: { facingMode: "environment", width: { ideal: 480 }, height: { ideal: 360 }, frameRate: { ideal: 15 } }
         });
         video.srcObject = stream;
         video.onloadedmetadata = () => {
@@ -116,31 +98,27 @@
           render();
         };
       } catch (err) {
-        alert("Izin kamera ditolak atau tidak menggunakan HTTPS.");
+        recStatus.textContent = "ERROR: BUTUH HTTPS / IZIN KAMERA";
       }
     }
 
     function render() {
       const maxFrames = parseInt(stackRange.value);
       const boost = parseFloat(boostRange.value);
-      stackStatus.textContent = `STACKING: ${maxFrames} FRAME`;
+      document.getElementById('stack-status').textContent = `STACKING: ${maxFrames} FRAME`;
 
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
       const currentFrame = ctx.getImageData(0, 0, canvas.width, canvas.height);
       
       frameBuffer.push(currentFrame.data);
-      if (frameBuffer.length > maxFrames) {
-        frameBuffer.shift();
-      }
+      if (frameBuffer.length > maxFrames) frameBuffer.shift();
 
       const output = ctx.createImageData(canvas.width, canvas.height);
       const outData = output.data;
-      const len = outData.length;
       const count = frameBuffer.length;
 
-      for (let i = 0; i < len; i += 4) {
+      for (let i = 0; i < outData.length; i += 4) {
         let sumR = 0, sumG = 0, sumB = 0;
-
         for (let f = 0; f < count; f++) {
           sumR += frameBuffer[f][i];
           sumG += frameBuffer[f][i + 1];
@@ -152,10 +130,7 @@
         let b = (sumB / count) * boost;
 
         if (usePhosphor) {
-          // Hitung kecerahan lalu kalikan dengan warna pilihan Color Picker
-          let lum = (0.299 * r + 0.587 * g + 0.114 * b);
-          lum = Math.pow(lum / 255, 0.75) * 255;
-
+          let lum = Math.pow((0.299 * r + 0.587 * g + 0.114 * b) / 255, 0.75) * 255;
           outData[i] = Math.min(255, lum * tint.r);
           outData[i + 1] = Math.min(255, lum * tint.g);
           outData[i + 2] = Math.min(255, lum * tint.b);
@@ -167,18 +142,34 @@
         outData[i + 3] = 255;
       }
 
+      // Stempel waktu otomatis pada foto hasil capture
       ctx.putImageData(output, 0, 0);
+      ctx.fillStyle = "rgba(0,0,0,0.65)";
+      ctx.fillRect(0, canvas.height - 24, canvas.width, 24);
+      ctx.fillStyle = colorPicker.value;
+      ctx.font = "12px monospace";
+      ctx.fillText("SCAN: " + new Date().toLocaleString('id-ID'), 8, canvas.height - 8);
+
       requestAnimationFrame(render);
     }
 
     btnMode.addEventListener('click', () => {
       usePhosphor = !usePhosphor;
-      btnMode.classList.toggle('active', usePhosphor);
-      btnMode.textContent = usePhosphor ? "Mode Warna Fosfor (Aktif)" : "Mode Warna Asli (RGB)";
-      btnMode.style.backgroundColor = usePhosphor ? colorPicker.value : "#222";
+      btnMode.textContent = usePhosphor ? "Fosfor: ON" : "Fosfor: RGB";
     });
 
-    start();
+    // Simpan foto hasil capture ke perangkat
+    btnCapture.addEventListener('click', () => {
+      const link = document.createElement('a');
+      link.download = `Bukti_CCTV_${Date.now()}.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+      
+      recStatus.textContent = "FOTO TERSIMPAN!";
+      setTimeout(() => recStatus.textContent = "SIAP CAPTURE", 2000);
+    });
+
+    startScanner();
   </script>
 </body>
 </html>
